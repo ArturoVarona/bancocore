@@ -485,3 +485,165 @@ de autorización de las operaciones bancarias.
 - Solo podrá existir una regla activa por combinación
   de rol, tipo de cuenta y tipo de operación.
 
+---
+
+## 3. Servicios complementarios
+
+### Tabla: service_providers
+
+Almacena el catálogo de proveedores de servicios
+disponibles para realizar pagos en BancoCore.
+
+| Columna | Tipo | Restricción |
+|---|---|---|
+| id | BIGINT | PRIMARY KEY |
+| provider_code | VARCHAR(20) | UNIQUE, NOT NULL |
+| provider_name | VARCHAR(100) | NOT NULL |
+| service_type | VARCHAR(30) | NOT NULL |
+| active | BOOLEAN | NOT NULL |
+| created_at | TIMESTAMPTZ | NOT NULL |
+
+#### Tipos de servicio
+
+- ELECTRICITY: electricidad.
+- WATER: agua.
+- INTERNET: internet.
+
+#### Reglas de negocio
+
+- Cada proveedor tendrá un código único.
+- Solo podrán realizarse pagos a proveedores activos.
+- Solo el administrador podrá gestionar proveedores.
+- Los proveedores inactivos deberán conservar
+  su historial de pagos.
+- Los pagos serán simulados durante el prototipo.
+
+---
+
+### Tabla: service_payments
+
+Almacena la información de los pagos de servicios
+realizados mediante BancoCore.
+
+| Columna | Tipo | Restricción |
+|---|---|---|
+| id | BIGINT | PRIMARY KEY |
+| operation_id | BIGINT | FOREIGN KEY, UNIQUE, NOT NULL |
+| provider_id | BIGINT | FOREIGN KEY, NOT NULL |
+| bill_reference | VARCHAR(50) | NOT NULL |
+| payment_reference | VARCHAR(50) | UNIQUE, NOT NULL |
+| created_at | TIMESTAMPTZ | NOT NULL |
+
+#### Relaciones
+
+- service_payments.operation_id → operations.id
+- service_payments.provider_id → service_providers.id
+
+#### Reglas de negocio
+
+- Todo pago deberá estar asociado a una operación.
+- El proveedor deberá estar activo.
+- El cliente deberá tener saldo disponible suficiente.
+- Los pagos completados no podrán ejecutarse nuevamente.
+- Los pagos rechazados deberán conservar su historial.
+- El monto y estado del pago se consultarán mediante
+  la operación bancaria asociada.
+- Todos los pagos serán simulados.
+
+---
+
+### Tabla: notifications
+
+Almacena las notificaciones generadas por eventos
+del sistema bancario.
+
+| Columna | Tipo | Restricción |
+|---|---|---|
+| id | BIGINT | PRIMARY KEY |
+| user_id | BIGINT | FOREIGN KEY, NOT NULL |
+| operation_id | BIGINT | FOREIGN KEY |
+| notification_type | VARCHAR(40) | NOT NULL |
+| title | VARCHAR(120) | NOT NULL |
+| message | TEXT | NOT NULL |
+| is_read | BOOLEAN | DEFAULT FALSE, NOT NULL |
+| created_at | TIMESTAMPTZ | NOT NULL |
+| read_at | TIMESTAMPTZ | |
+
+#### Relaciones
+
+- notifications.user_id → users.id
+- notifications.operation_id → operations.id
+
+#### Tipos de notificación
+
+- DEPOSIT_COMPLETED
+- WITHDRAWAL_COMPLETED
+- TRANSFER_COMPLETED
+- PAYMENT_COMPLETED
+- APPROVAL_PENDING
+- OPERATION_REJECTED
+- ACCOUNT_BLOCKED
+- ACCOUNT_UNBLOCKED
+
+#### Reglas de negocio
+
+- Cada notificación deberá tener un destinatario.
+- Los usuarios solo podrán consultar sus notificaciones.
+- Las notificaciones nuevas estarán sin leer.
+- Al marcar una notificación como leída,
+  se registrará la fecha de lectura.
+- No se notificarán operaciones como completadas
+  antes de confirmar su ejecución.
+- Las notificaciones no deberán exponer datos sensibles.
+
+---
+
+### Tabla: audit_logs
+
+Almacena el historial de acciones y eventos
+relevantes para la seguridad de BancoCore.
+
+| Columna | Tipo | Restricción |
+|---|---|---|
+| id | BIGINT | PRIMARY KEY |
+| actor_user_id | BIGINT | FOREIGN KEY |
+| action | VARCHAR(50) | NOT NULL |
+| entity_type | VARCHAR(50) | NOT NULL |
+| entity_id | BIGINT | |
+| details | JSONB | |
+| result | VARCHAR(20) | NOT NULL |
+| ip_address | INET | |
+| user_agent | TEXT | |
+| created_at | TIMESTAMPTZ | NOT NULL |
+
+#### Relaciones
+
+- audit_logs.actor_user_id → users.id
+
+#### Acciones registradas
+
+- LOGIN_SUCCESS
+- LOGIN_FAILED
+- USER_CREATED
+- USER_DISABLED
+- ROLE_CHANGED
+- OPERATION_CREATED
+- OPERATION_APPROVED
+- OPERATION_REJECTED
+- OPERATION_COMPLETED
+- ACCOUNT_BLOCKED
+- ACCOUNT_UNBLOCKED
+- LIMIT_UPDATED
+- REVERSAL_CREATED
+
+#### Reglas de negocio
+
+- Los eventos deberán registrar fecha y resultado.
+- Se identificará al usuario cuando sea conocido.
+- Los intentos de acceso fallidos deberán registrarse.
+- Los registros de auditoría no podrán modificarse
+  ni eliminarse mediante la aplicación.
+- El auditor tendrá acceso de consulta.
+- No se almacenarán contraseñas, tokens ni secretos.
+- Los cambios de permisos y configuraciones
+  deberán registrarse en auditoría.

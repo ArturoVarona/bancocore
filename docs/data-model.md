@@ -182,4 +182,306 @@ y sus familiares o tutores autorizados.
   dinero desde la cuenta del menor.
 - Una persona no podrá ser su propio tutor.
 - Los vínculos revocados deberán conservarse
+- para fines de auditoría.
+
+---
+
+## 2. Núcleo bancario
+
+### Tabla: account_types
+
+Almacena los tipos de cuentas bancarias
+disponibles en BancoCore.
+
+| Columna | Tipo | Restricción |
+|---|---|---|
+| id | BIGINT | PRIMARY KEY |
+| type_name | VARCHAR(50) | UNIQUE, NOT NULL |
+| description | VARCHAR(255) | NOT NULL |
+| currency | CHAR(3) | NOT NULL |
+| minimum_balance | NUMERIC(19,2) | DEFAULT 0 |
+| active | BOOLEAN | NOT NULL |
+| created_at | TIMESTAMPTZ | NOT NULL |
+
+#### Reglas de negocio
+
+- Inicialmente solo existirán cuentas de ahorro.
+- La moneda inicial será USD.
+- El saldo mínimo no podrá ser negativo.
+- Los tipos de cuenta inactivos no podrán
+  utilizarse para abrir nuevas cuentas.
+- El sistema permitirá incorporar nuevos tipos
+  de cuentas en versiones futuras.
+
+---
+
+### Tabla: accounts
+
+Almacena las cuentas bancarias de los clientes,
+sus saldos y estados operativos.
+
+| Columna | Tipo | Restricción |
+|---|---|---|
+| id | BIGINT | PRIMARY KEY |
+| account_number | VARCHAR(20) | UNIQUE, NOT NULL |
+| customer_id | BIGINT | FOREIGN KEY, NOT NULL |
+| account_type_id | BIGINT | FOREIGN KEY, NOT NULL |
+| balance | NUMERIC(19,2) | DEFAULT 0, NOT NULL |
+| status | VARCHAR(20) | NOT NULL |
+| block_reason | VARCHAR(255) | |
+| opened_at | TIMESTAMPTZ | NOT NULL |
+| closed_at | TIMESTAMPTZ | |
+
+#### Relaciones
+
+- accounts.customer_id → customers.id
+- accounts.account_type_id → account_types.id
+
+#### Estados
+
+- ACTIVE: cuenta activa.
+- BLOCKED: cuenta bloqueada.
+- CLOSED: cuenta cerrada.
+
+#### Reglas de negocio
+
+- Cada cuenta tendrá un número único.
+- Un cliente podrá tener varias cuentas.
+- El saldo no podrá ser negativo.
+- El saldo disponible será el saldo contable
+  menos las retenciones activas.
+- Toda modificación del saldo deberá generar
+  un movimiento financiero.
+- Todo bloqueo deberá registrar su motivo.
+- Una cuenta cerrada conservará su historial.
+
+---
+
+### Tabla: operations
+
+Almacena las solicitudes de operaciones bancarias
+realizadas por clientes y empleados.
+
+| Columna | Tipo | Restricción |
+|---|---|---|
+| id | BIGINT | PRIMARY KEY |
+| reference_number | VARCHAR(40) | UNIQUE, NOT NULL |
+| operation_type | VARCHAR(30) | NOT NULL |
+| source_account_id | BIGINT | FOREIGN KEY |
+| target_account_id | BIGINT | FOREIGN KEY |
+| original_operation_id | BIGINT | FOREIGN KEY |
+| amount | NUMERIC(19,2) | NOT NULL |
+| status | VARCHAR(30) | NOT NULL |
+| requested_by | BIGINT | FOREIGN KEY, NOT NULL |
+| rejection_reason | VARCHAR(255) | |
+| created_at | TIMESTAMPTZ | NOT NULL |
+| completed_at | TIMESTAMPTZ | |
+
+#### Relaciones
+
+- source_account_id → accounts.id
+- target_account_id → accounts.id
+- original_operation_id → operations.id
+- requested_by → users.id
+
+#### Tipos de operación
+
+- DEPOSIT
+- WITHDRAWAL
+- TRANSFER
+- SERVICE_PAYMENT
+- REVERSAL
+
+#### Estados
+
+- PENDING
+- PENDING_APPROVAL
+- APPROVED
+- REJECTED
+- COMPLETED
+- FAILED
+
+#### Reglas de negocio
+
+- El monto deberá ser mayor que cero.
+- Una transferencia requiere cuentas de origen y destino.
+- Las cuentas de origen y destino deben ser diferentes.
+- Un depósito requiere una cuenta de destino.
+- Un retiro requiere una cuenta de origen.
+- Las reversiones deberán identificar la operación original.
+- Las operaciones pendientes de aprobación podrán
+  requerir una retención de fondos.
+- Las operaciones rechazadas deberán conservar su motivo.
+- Todas las solicitudes deberán conservarse en el historial.
+
+---
+
+### Tabla: transactions
+
+Almacena los movimientos financieros generados
+por operaciones bancarias ejecutadas.
+
+| Columna | Tipo | Restricción |
+|---|---|---|
+| id | BIGINT | PRIMARY KEY |
+| operation_id | BIGINT | FOREIGN KEY, NOT NULL |
+| account_id | BIGINT | FOREIGN KEY, NOT NULL |
+| direction | VARCHAR(10) | NOT NULL |
+| amount | NUMERIC(19,2) | NOT NULL |
+| balance_before | NUMERIC(19,2) | NOT NULL |
+| balance_after | NUMERIC(19,2) | NOT NULL |
+| executed_at | TIMESTAMPTZ | NOT NULL |
+
+#### Relaciones
+
+- transactions.operation_id → operations.id
+- transactions.account_id → accounts.id
+
+#### Tipos de movimiento
+
+- DEBIT: salida de dinero.
+- CREDIT: entrada de dinero.
+
+#### Reglas de negocio
+
+- El monto deberá ser mayor que cero.
+- Una transferencia interna generará dos movimientos:
+  un débito y un crédito.
+- Los movimientos confirmados no podrán eliminarse
+  ni modificarse directamente.
+- Las correcciones se realizarán mediante reversiones.
+- Los movimientos y la actualización del saldo
+  deberán ejecutarse en una misma transacción SQL.
+- El saldo resultante deberá coincidir con el saldo
+  anterior más el crédito o menos el débito.
+
+---
+
+### Tabla: fund_holds
+
+Almacena los fondos retenidos temporalmente
+en cuentas bancarias por operaciones pendientes.
+
+| Columna | Tipo | Restricción |
+|---|---|---|
+| id | BIGINT | PRIMARY KEY |
+| account_id | BIGINT | FOREIGN KEY, NOT NULL |
+| operation_id | BIGINT | FOREIGN KEY, NOT NULL |
+| amount | NUMERIC(19,2) | NOT NULL |
+| reason | VARCHAR(255) | NOT NULL |
+| status | VARCHAR(20) | NOT NULL |
+| created_at | TIMESTAMPTZ | NOT NULL |
+| expires_at | TIMESTAMPTZ | |
+| released_at | TIMESTAMPTZ | |
+
+#### Relaciones
+
+- fund_holds.account_id → accounts.id
+- fund_holds.operation_id → operations.id
+
+#### Estados
+
+- ACTIVE: fondos retenidos.
+- RELEASED: fondos liberados.
+- CONSUMED: fondos utilizados en la operación.
+- EXPIRED: retención vencida.
+
+#### Reglas de negocio
+
+- El monto retenido deberá ser mayor que cero.
+- No se podrán retener fondos superiores
+  al saldo disponible.
+- Una retención activa reducirá el saldo disponible,
+  pero no modificará el saldo contable.
+- Si una operación es rechazada, la retención
+  deberá liberarse.
+- Si la operación es ejecutada, la retención
+  deberá consumirse.
+- Las retenciones vencidas deberán gestionarse
+  sin permitir la ejecución de la operación vencida.
+- Todas las retenciones deberán conservarse
   para fines de auditoría.
+
+---
+
+### Tabla: approvals
+
+Almacena las solicitudes de aprobación y las
+decisiones de los supervisores sobre operaciones
+bancarias que requieren autorización.
+
+| Columna | Tipo | Restricción |
+|---|---|---|
+| id | BIGINT | PRIMARY KEY |
+| operation_id | BIGINT | FOREIGN KEY, UNIQUE, NOT NULL |
+| supervisor_id | BIGINT | FOREIGN KEY |
+| status | VARCHAR(20) | NOT NULL |
+| reason | VARCHAR(255) | |
+| requested_at | TIMESTAMPTZ | NOT NULL |
+| decided_at | TIMESTAMPTZ | |
+
+#### Relaciones
+
+- approvals.operation_id → operations.id
+- approvals.supervisor_id → users.id
+
+#### Estados
+
+- PENDING: esperando autorización.
+- APPROVED: operación autorizada.
+- REJECTED: operación rechazada.
+
+#### Reglas de negocio
+
+- Solo un supervisor activo podrá aprobar
+  o rechazar una operación.
+- Un supervisor no podrá aprobar una operación
+  solicitada por él mismo.
+- Toda decisión deberá identificar al supervisor
+  y registrar su fecha.
+- Toda operación rechazada deberá registrar su motivo.
+- La aprobación no garantiza la ejecución:
+  se deberán verificar nuevamente las condiciones.
+- Una operación no podrá ejecutarse más de una vez.
+- Las decisiones deberán conservarse para auditoría.
+  
+---
+
+### Tabla: operation_limits
+
+Almacena los límites monetarios y las condiciones
+de autorización de las operaciones bancarias.
+
+| Columna | Tipo | Restricción |
+|---|---|---|
+| id | BIGINT | PRIMARY KEY |
+| role_id | BIGINT | FOREIGN KEY, NOT NULL |
+| account_type_id | BIGINT | FOREIGN KEY, NOT NULL |
+| operation_type | VARCHAR(30) | NOT NULL |
+| max_amount | NUMERIC(19,2) | NOT NULL |
+| approval_threshold | NUMERIC(19,2) | |
+| daily_limit | NUMERIC(19,2) | |
+| active | BOOLEAN | NOT NULL |
+| created_at | TIMESTAMPTZ | NOT NULL |
+| updated_at | TIMESTAMPTZ | |
+
+#### Relaciones
+
+- operation_limits.role_id → roles.id
+- operation_limits.account_type_id → account_types.id
+
+#### Reglas de negocio
+
+- Los límites monetarios deberán ser positivos.
+- El umbral de aprobación no podrá superar
+  el monto máximo permitido.
+- Las operaciones superiores al monto máximo
+  deberán rechazarse.
+- Las operaciones superiores al umbral de aprobación,
+  pero dentro del máximo, requerirán autorización.
+- Se deberá comprobar el límite diario cuando exista.
+- Solo el administrador podrá configurar los límites.
+- Los cambios deberán registrarse en auditoría.
+- Solo podrá existir una regla activa por combinación
+  de rol, tipo de cuenta y tipo de operación.
+

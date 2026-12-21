@@ -23,8 +23,7 @@ y empleados del banco.
 #### Reglas de negocio
 
 - Cada persona tendrá un identificador único.
-- La combinación de tipo de documento, país emisor
-  y número de documento no podrá repetirse.
+- La combinación de tipo de documento, país emisor y número de documento no podrá repetirse.
 - Una persona podrá ser cliente y empleado.
 
 ---
@@ -276,6 +275,7 @@ realizadas por clientes y empleados.
 | rejection_reason | VARCHAR(255) | |
 | created_at | TIMESTAMPTZ | NOT NULL |
 | completed_at | TIMESTAMPTZ | |
+| idempotency_key | UUID | NOT NULL |
 
 #### Relaciones
 
@@ -309,10 +309,13 @@ realizadas por clientes y empleados.
 - Un depósito requiere una cuenta de destino.
 - Un retiro requiere una cuenta de origen.
 - Las reversiones deberán identificar la operación original.
-- Las operaciones pendientes de aprobación podrán
-  requerir una retención de fondos.
+- Las operaciones pendientes de aprobación podrán requerir una retención de fondos.
 - Las operaciones rechazadas deberán conservar su motivo.
 - Todas las solicitudes deberán conservarse en el historial.
+- La combinación de requested_by e idempotency_key deberá ser única.
+- Repetir una misma solicitud no deberá generar una segunda operación financiera.
+- Una clave utilizada no podrá reutilizarse con datos diferentes.
+- Una cuenta solo podrá cerrarse cuando su saldo sea cero, no tenga retenciones activas ni operaciones pendientes.
 
 ---
 
@@ -345,15 +348,11 @@ por operaciones bancarias ejecutadas.
 #### Reglas de negocio
 
 - El monto deberá ser mayor que cero.
-- Una transferencia interna generará dos movimientos:
-  un débito y un crédito.
-- Los movimientos confirmados no podrán eliminarse
-  ni modificarse directamente.
+- Una transferencia interna generará dos movimientos: un débito y un crédito.
+- Los movimientos confirmados no podrán eliminarse ni modificarse directamente.
 - Las correcciones se realizarán mediante reversiones.
-- Los movimientos y la actualización del saldo
-  deberán ejecutarse en una misma transacción SQL.
-- El saldo resultante deberá coincidir con el saldo
-  anterior más el crédito o menos el débito.
+- Los movimientos y la actualización del saldo deberán ejecutarse en una misma transacción SQL.
+- El saldo resultante deberá coincidir con el saldo anterior más el crédito o menos el débito.
 
 ---
 
@@ -389,18 +388,12 @@ en cuentas bancarias por operaciones pendientes.
 #### Reglas de negocio
 
 - El monto retenido deberá ser mayor que cero.
-- No se podrán retener fondos superiores
-  al saldo disponible.
-- Una retención activa reducirá el saldo disponible,
-  pero no modificará el saldo contable.
-- Si una operación es rechazada, la retención
-  deberá liberarse.
-- Si la operación es ejecutada, la retención
-  deberá consumirse.
-- Las retenciones vencidas deberán gestionarse
-  sin permitir la ejecución de la operación vencida.
-- Todas las retenciones deberán conservarse
-  para fines de auditoría.
+- No se podrán retener fondos superiores al saldo disponible.
+- Una retención activa reducirá el saldo disponible, pero no modificará el saldo contable.
+- Si una operación es rechazada, la retención deberá liberarse.
+- Si la operación es ejecutada, la retención deberá consumirse.
+- Las retenciones vencidas deberán gestionarse sin permitir la ejecución de la operación vencida.
+- Todas las retenciones deberán conservarse para fines de auditoría.
 
 ---
 
